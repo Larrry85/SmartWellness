@@ -109,16 +109,34 @@ This is the first project in a 3-part wellness platform series:
 <details>
 <summary><strong>** AI Data Preparation **</strong></summary>
 
-- **PII Removal**: Automatic anonymization of personal data for AI processing
-- **Data Normalization**: Unit conversion and standardization (kg, cm, etc.)
-- **Data Structuring**: Organized data format for AI consumption
-- **Recent Activity Limiting**: Optimized data selection (last 15 entries) to stay within token limits
-- **Calculated Metrics**: Pre-computed progress and trends before AI processing
+**⚠️ CRITICAL: Application vs AI Responsibility**
+
+The application **calculates** these values (NOT the AI):
+- **BMI**: `weight(kg) / height(m)²` - Code: `HealthProfile.calculateBMI()`
+- **Wellness Score**: BMI(30%) + Activity(30%) + Progress(20%) + Habits(20%) - Code: `HealthProfile.calculateWellnessScore()`
+- **Weight Trend**: change_kg, rate_per_week, direction - Code: `aiDataPreparation.js`
+- **Progress**: progress_percent, remaining_kg, goal_type - Code: `aiDataPreparation.js`
+- **Activity Summary**: total_activities, total_duration, total_calories - Code: `aiDataPreparation.js`
+
+The AI **interprets and generates** these outputs:
+- `status_analysis` - Human-readable interpretation of calculated values
+- `progress_evaluation` - Contextual analysis of progress trends
+- `recommendations` - Actionable advice based on data patterns
+- `key_factors` - Important factors extracted from the data
+- `priority_level` - Urgency based on wellness score and progress
+
+**Data Sent to AI:**
+- **Health Profile data**: 1 profile (current state, goals, restrictions)
+- **Daily Log entries**: Last 15 entries (limited for 6000 token limit)
+- **Pre-calculated values**: BMI, wellness score, trends, progress
+
+**Data Preparation Features:**
+- **PII Removal**: Automatic anonymization (no name, email, dateOfBirth sent to AI)
+- **Data Normalization**: Unit conversion and standardization (kg, cm)
+- **Recent Activity Limiting**: Last 15 entries to stay within token limits (Groq: 6000 tokens)
+- **Age Calculation**: Calculated from dateOfBirth (only age number sent, NOT birth date)
 - **Goal Context Extraction**: Identifies primary and secondary goals from profile
 - **Restriction Compilation**: Aggregates all health restrictions for filtering
-- **Demographic Data**: Age and gender included (calculated from date of birth if needed)
-- **Activity Pattern Analysis**: Summarizes exercise frequency and types
-- **Token Optimization**: Reduces data payload to stay within 6000 token limit
 ---
 </details>
 
@@ -258,8 +276,9 @@ For detailed architecture and data flow, see "App Architecture & Data Flow" sect
 
 4. **Caching & Storage**:
    - **Frontend cache (localStorage)**: Stores insights indefinitely until cleared (checked first, never expires automatically)
-   - **Backend cache (database)**: Stores AI insights for 24 hours (dedupe window, used as fallback if localStorage empty)
-   - **Cache priority**: localStorage → backend database → AI generation
+   - **Backend cache (database)**: Stores AI insights with 24-hour dedupe window, enables cross-device sync
+   - **Cache priority**: localStorage → backend database → AI generation (only if no cache anywhere)
+   - **Cross-device sync**: When Device A generates cache, Device B can use it without regenerating
    - Returns to frontend for display
 ---
 </details>
@@ -370,6 +389,18 @@ For detailed architecture and data flow, see "App Architecture & Data Flow" sect
 - **Multi-Device Sync**: All notifications and milestones synchronized across all user devices via WebSocket
 - **Database Persistence**: All notifications stored in `NotificationHistory` table, dismissed notifications in `User.dismissedNotifications` (JSONB)
 - **Error Handling**: Graceful error handling without page reloads
+
+**Real-Time vs On-Demand Features:**
+
+| Feature | Update Method | Trigger |
+|---------|--------------|---------|
+| In-App Notifications | ✅ Real-time (WebSocket) | Backend sends notification |
+| Health Score | ✅ Real-time (WebSocket) | Daily log saved with weight |
+| Milestones | ✅ Real-time (WebSocket) | Goal progress threshold reached |
+| Health Alerts | ✅ Real-time (WebSocket) | Significant health metric change |
+| Activity Streak | ❌ On-demand (API) | Dashboard page load |
+| AI Insights | ❌ On-demand (API/Cache) | Smart Analysis page load |
+
 ---
 </details>
 
@@ -1393,7 +1424,7 @@ Record daily data:
 - See how recommendations evolve
 - Track your progress journey
 - Filter by personalized vs. general insights
-- View "Current Cache" tag for most recent matching insight
+- View "Latest AI fetch" tag
 ---
 </details>
 <details>
@@ -1559,32 +1590,9 @@ docker rmi wellness-backend wellness-frontend 2>/dev/null || true
 
 
 
-## 📱 Mobile Setup for testing (Optional)
+## 📱 Mobile & Ngrok info (Optional)
 <details><summary> </summary>
-<details>
-<summary><strong>** Mobile Testing Architecture **</strong></summary>
 
-```
-┌─────────────────────────────────────────────────────────────┐
-│                    MOBILE DEVICE                           │
-│  ┌─────────────────────────────────────────────────────┐    │
-│  │                Mobile Browser                       │    │
-│  │  (Chrome, Safari, Firefox, etc.)                   │    │    │
-│  └─────────────────────────────────────────────────────┘    │
-└─────────────────────────────────────────────────────────────┘
-                              │
-                              │ HTTPS/WiFi
-                              │
-┌─────────────────────────────────────────────────────────────┐
-│                 COMPUTER (Development)                      │
-│  ┌─────────────────────────────────────────────────────┐    │
-│  │              Wellness App Server                    │    │
-│  │  (Frontend: 3000, Backend: 5000)                   │    │
-│  └─────────────────────────────────────────────────────┘    │
-└─────────────────────────────────────────────────────────────┘
-```
----
-</details>
 <details>
 <summary><strong>** Mobile Setup Instructions **</strong></summary>
 
@@ -1806,46 +1814,6 @@ docker-compose restart backend
 2. Accept certificates (if required)
 3. Application should now work!
 
----
-</details>
-
-
-
-
-<details>
-<summary><strong>** Mobile Features **</strong></summary>
-
-**Implemented Features:**
-
-- **Responsive Design**: 
-  - Optimized for mobile screens using Tailwind CSS responsive breakpoints
-  - Adaptive layouts (stack on mobile, side-by-side on desktop)
-  - Charts and visualizations resize without data loss on mobile devices
-
-- **Touch-Friendly**: 
-  - Large buttons and touch targets (minimum 44x44px)
-  - Intuitive navigation with mobile-optimized menu
-  - Swipe-friendly interfaces
-
-- **Offline Support**: 
-  - Service Worker registered for offline functionality
-  - Online/Offline status indicator in Dashboard
-  - Basic functionality available without internet connection
-
-- **Progressive Web App (PWA)**: 
-  - `manifest.json` configured for app installation
-  - Can be installed as native app on iOS and Android
-  - Standalone display mode
-
-- **Cross-Platform**: 
-  - Works on iOS (Safari, Chrome)
-  - Works on Android (Chrome, Firefox)
-  - Works on desktop (Chrome, Firefox, Safari, Edge)
-
-**Note:** PWA installation and offline features require HTTPS (which is enabled by default in this app).
-
-
-
 
 </details>
 
@@ -1858,180 +1826,6 @@ docker-compose restart backend
 
 
 
-
-## 🏗️ App Architecture & Data Flow
-<details><summary> </summary>
-<details>
-<summary><strong>** System Architecture with Data Flow **</strong></summary>
-
-```
-┌─────────────────────────────────────────────────────────────────────────────────────┐
-│                            FRONTEND (React.js)                                      │
-├─────────────────────────────────────────────────────────────────────────────────────┤
-│                                                                                     │
-│  📱 PAGES (User Interface)                                                         │
-│  ┌──────────────┐ ┌──────────────┐ ┌──────────────┐ ┌──────────────┐            │
-│  │   AUTH       │ │  DASHBOARD   │ │ AI INSIGHTS  │ │  SETTINGS    │            │
-│  │ Login/Reg    │ │ Health View  │ │ Smart Analysis│ │ Profile/Data │            │
-│  │ OAuth/2FA    │ │ Metrics      │ │ History      │ │ Security     │            │
-│  └──────────────┘ └──────────────┘ └──────────────┘ └──────────────┘            │
-│         │                │                │                │                       │
-│         └────────────────┴────────────────┴────────────────┘                       │
-│                            ↓                                                       │
-│  🔧 COMPONENTS + HOOKS + CONTEXTS                                                  │
-│  ┌──────────────┐ ┌──────────────┐ ┌──────────────┐ ┌──────────────┐            │
-│  │ AI/Health    │ │ useAIInsights│ │ AuthContext  │ │ API Utils    │            │
-│  │ Components   │ │ useHealth    │ │ ThemeContext │ │ Realtime     │            │
-│  │ Common/Forms │ │ useRealtime  │ │ State Mgmt   │ │ Helpers      │            │
-│  └──────────────┘ └──────────────┘ └──────────────┘ └──────────────┘            │
-│                                                                                     │
-└─────────────────────────────────────────────────────────────────────────────────────┘
-                                    │
-                                    │ HTTP/HTTPS + WebSocket
-                    ┌───────────────┼───────────────┐
-                    │               │               │
-                    ↓               ↓               ↓
-┌─────────────────────────────────────────────────────────────────────────────────────┐
-│                        BACKEND (Node.js + Express)                                 │
-├─────────────────────────────────────────────────────────────────────────────────────┤
-│                                                                                     │
-│  🛡️ MIDDLEWARE                                                                     │
-│  ┌──────────────┐  Auth → Security → Rate Limit → CORS                            │
-│  └──────────────┘                                                                  │
-│         │                                                                           │
-│         ↓                                                                           │
-│  🛣️ ROUTES (Modular Structure)                                                    │
-│  ┌──────────────┐ ┌──────────────┐ ┌──────────────┐ ┌──────────────┐            │
-│  │ /api/auth/   │ │ /api/health  │ │  /api/ai/     │ │ /api/predict │            │
-│  │ (auth/index) │ │ health.js    │ │ (ai/index)   │ │ predictive.js│            │
-│  │ - authBasic  │ │              │ │ - aiInsights │ │              │            │
-│  │ - authOAuth  │ │              │ │ - aiChat*    │ │              │            │
-│  │ - auth2FA    │ │              │ │ - aiNutrition*│              │            │
-│  │ - authProfile│ │              │ │ - aiValidation│              │            │
-│  │              │ │              │ │              │ │              │            │
-│  │ * = placeholder│              │ │ * = placeholder│              │            │
-│  └──────────────┘ └──────────────┘ └──────────────┘ └──────────────┘            │
-│         │                │                │                │                       │
-│         │                │                │                │                       │
-│         ↓                ↓                ↓                ↓                       │
-│  📦 MODELS            💾 DATABASE (PostgreSQL)                                    │
-│  ┌──────────────┐ ┌──────────────────────────────────────────────────────┐      │
-│  │ User         │ │  USERS  │ HEALTH_PROFILES │ HEALTH_METRICS │ AI... │      │
-│  │ HealthProfile│ │  Auth   │ Demographics    │ Daily Logs     │ Cached│      │
-│  │ HealthMetrics│ │  2FA    │ Goals/Re        │ Activities     │ Hist. │      │
-│  │ AIInsights   │ │ OAuth   │ Restrictions    │ Progress       │ Meta  │      │
-│  └──────────────┘ └──────────────────────────────────────────────────────┘      │
-│                                                                                     │
-└─────────────────────────────────────────────────────────────────────────────────────┘
-                                    │
-                                    │
-                    ┌───────────────┼───────────────┐
-                    │               │               │
-                    ↓               ↓               ↓
-┌─────────────────────────────────────────────────────────────────────────────────────┐
-│                    AI PROCESSING PIPELINE (Backend Utils)                           │
-├─────────────────────────────────────────────────────────────────────────────────────┤
-│                                                                                     │
-│  1️⃣ Data Preparation (aiDataPreparation.js)                                       │
-│     → Removes PII, normalizes units, structures data                               │
-│                                                                                     │
-│  2️⃣ AI Prompting (aiPrompting.js)                                                 │
-│     → Goal-specific prompts → Groq API                                           │
-│                                                                                     │
-│  3️⃣ Response Validation (responseValidation.js)                                   │
-│     → Filters restrictions → Validates quality → Goal references                  │
-│                                                                                     │
-│  4️⃣ Caching & Storage                                                              │
-│     → Stores in AIInsights model → Returns to frontend                             │
-│                                                                                     │
-└─────────────────────────────────────────────────────────────────────────────────────┘
-                                    │
-                                    ↓
-                    ┌───────────────────────────────┐
-                    │   PERSONALIZED AI OUTPUT      │
-                    │   (Back to Frontend via API)   │
-                    └───────────────────────────────┘
-```
----
-</details>
-
-<details>
-<summary><strong>** Data Flow Explained **</strong></summary>
-
-
-**1. User Registration & Authentication**
-```
-User → Frontend (Register.js) → Backend (/api/auth/register) 
-→ Database (Users table) → Email Verification → Profile Creation
-```
-
-**2. Health Data Entry**
-```
-User → Frontend (HealthMetrics.js) → Backend (/api/health) 
-→ Database (HealthMetrics table) → BMI Calculation → Wellness Score Update
-```
-
-**3. AI Insights Generation**
-```
-User → Frontend (AIInsights.js) → Check localStorage cache first
-→ If cache exists: Use immediately (no API call)
-→ If no cache: Backend (/api/ai/insights)
-  → Check database cache (if cachedOnly=true or no forceRefresh)
-  → If no cache: Data Preparation (PII removal, anonymization, last 15 entries)
-  → AI Prompting (Groq API - Llama-3.1-8b-instant)
-  → Response Validation (restriction filtering, quality check, goal references)
-  → Database (AIInsights table) → Store in localStorage → Frontend Display
-```
-
-**4. Real-time Updates**
-```
-Backend → WebSocket (Socket.io) → Frontend (useRealtime hook)
-→ Live health score updates → Milestone notifications → UI refresh
-```
-
-**5. Progress Tracking**
-```
-Database (HealthMetrics) → Backend (/api/health) 
-→ Trend Analysis → Goal Monitoring → Recommendation Updates → Frontend Dashboard
-```
----
-</details>
-<details>
-<summary><strong>** Architecture Overview **</strong></summary>
-
-**Frontend Architecture:**
-- **Modular Component Structure**: 
-  - **Pages**: Route components organized by feature (auth/, dashboard/, ai/, health/, settings/)
-  - **Components**: Reusable UI components (ai/, health/, common/, layout/, notifications/)
-  - **Hooks**: Custom hooks for data management (useAIInsights, useHealthMetrics, useRealtime, useProfile, useSecurity)
-  - **Contexts**: Global state management (AuthContext, ThemeContext)
-  - **Utils**: Helper functions (pushNotifications, textFormatter)
-
-**Backend Architecture:**
-- **Modular Route Structure**:
-  - **auth/**: Modular auth routes (authBasic, authOAuth, auth2FA, authProfile) → `/api/auth/*`
-  - **ai/**: Modular AI routes (aiInsights, aiChat*, aiNutrition*, aiValidation) → `/api/ai/*`
-  - **health.js**: Health data routes → `/api/health/*`
-  - **predictive.js**: Predictive analytics → `/api/predictive/*`
-  - **notifications.js**: Notification history → `/api/notifications/*`
-- **Utils**: Helper functions (realtime.js, scheduler.js, predictiveAnalytics.js, email.js, jwt.js)
-- **Models**: Database models (User, HealthProfile, HealthMetrics, AIInsights, NotificationHistory, Conversations*)
-- **Middleware**: Authentication and security (auth.js)
-
-* = Placeholder for future features
-
-**Benefits:**
-- **Enhanced Maintainability**: Clear separation of concerns, reusable logic, centralized state
-- **Performance**: Component-level caching, efficient re-rendering, optimized bundle splitting
-- **Developer Experience**: Logical file organization, clear hierarchy, easy debugging
-- **Scalability**: Modular structure supports easy feature additions
-
-</details>
-
-
-</details>
-
----
 
 
 
@@ -2236,6 +2030,135 @@ openssl req -x509 -newkey rsa:4096 -keyout key.pem -out cert.pem -days 365 -node
 </details>
 
 <details>
+<summary><strong>What are Security Headers? (Helmet.js)</strong></summary>
+
+**What are Security Headers?**
+- HTTP response headers that protect against common web vulnerabilities
+- Sent by server with every response
+- Browser reads these headers and enforces security policies
+
+**What is Helmet.js?**
+- Express.js middleware that sets security headers automatically
+- One line of code adds multiple security protections
+- Industry standard for Node.js applications
+
+**How it's configured:**
+```javascript
+// backend/server.js
+const helmet = require('helmet');
+app.use(helmet());
+```
+
+**Headers Helmet Sets:**
+
+| Header | Protection | Attack Prevented |
+|--------|------------|------------------|
+| `X-XSS-Protection` | XSS filtering | `<script>alert('hack')</script>` |
+| `X-Frame-Options` | Clickjacking prevention | Site embedded in hidden iframe |
+| `X-Content-Type-Options` | MIME sniffing prevention | Browser guessing wrong file type |
+| `Content-Security-Policy` | Resource loading control | Malicious external scripts |
+| `Strict-Transport-Security` | Force HTTPS | HTTP downgrade attacks |
+| `X-DNS-Prefetch-Control` | DNS prefetch control | Privacy leaks |
+
+**Without Helmet:**
+```
+❌ Attacker can embed your site in hidden iframe
+❌ Browser may execute malicious scripts
+❌ XSS attacks more likely to succeed
+```
+
+**With Helmet:**
+```
+✅ Clickjacking blocked (X-Frame-Options: DENY)
+✅ XSS filtering enabled
+✅ MIME sniffing blocked
+✅ HTTPS enforced
+```
+
+---
+</details>
+
+<details>
+<summary><strong>What is Database ORM? (Sequelize)</strong></summary>
+
+**What is ORM?**
+- **O**bject-**R**elational **M**apping
+- Converts database tables to JavaScript objects
+- Write JavaScript instead of SQL queries
+- Handles database connections, escaping, and transactions
+
+**What is Sequelize?**
+- Popular ORM for Node.js
+- Supports PostgreSQL, MySQL, SQLite, and more
+- Provides models, migrations, associations, and hooks
+
+**Example - Without ORM (raw SQL):**
+```javascript
+// ❌ Manual SQL - error prone, SQL injection risk
+const result = await db.query(
+  `SELECT * FROM users WHERE email = '${email}'`  // SQL injection!
+);
+```
+
+**Example - With Sequelize ORM:**
+```javascript
+// ✅ Sequelize ORM - safe, automatic escaping
+const user = await User.findOne({ where: { email } });
+```
+
+**Sequelize Features Used in This Project:**
+
+| Feature | Example | Purpose |
+|---------|---------|---------|
+| **Models** | `User`, `HealthMetrics` | Define table structure |
+| **Hooks** | `beforeSave`, `afterFind` | Auto-encrypt/decrypt notes |
+| **Associations** | `User.hasMany(HealthMetrics)` | Define relationships |
+| **Validation** | `allowNull: false` | Database-level validation |
+| **ENUM** | `DataTypes.ENUM(['good', 'fair'])` | Restrict values |
+
+**Model Definition Example:**
+```javascript
+// backend/models/User.js
+const User = sequelize.define('User', {
+  email: {
+    type: DataTypes.STRING,
+    allowNull: false,
+    unique: true,
+    validate: { isEmail: true }
+  },
+  password: {
+    type: DataTypes.STRING,
+    allowNull: false
+  }
+});
+```
+
+**Hooks Example (Encryption):**
+```javascript
+// backend/models/HealthMetrics.js
+HealthMetrics.addHook('beforeSave', (instance) => {
+  if (instance.notes) {
+    instance.notes = encrypt(instance.notes);  // Auto-encrypt before save
+  }
+});
+
+HealthMetrics.addHook('afterFind', (instances) => {
+  // Auto-decrypt after retrieving from database
+  instances.forEach(i => i.notes = decrypt(i.notes));
+});
+```
+
+**Benefits:**
+- ✅ **SQL Injection Prevention**: Automatic parameter escaping
+- ✅ **Type Safety**: JavaScript types validated before database
+- ✅ **Abstraction**: Change database without changing code
+- ✅ **Hooks**: Automatic encryption/decryption, timestamps
+- ✅ **Associations**: Easy joins and relationships
+
+---
+</details>
+
+<details>
 <summary><strong>What Happens When You Run `docker-compose up`?</strong></summary>
 
 **Complete Startup Flow:**
@@ -2336,23 +2259,27 @@ Header.Payload.Signature
    → Backend verifies token → Extracts user ID → Processes request
    ```
 
-4. **Token Refresh:**
+4. **Automatic Token Refresh:**
    ```
-   Access token expires → Frontend uses refresh token
-   → Backend validates refresh token → Issues new access token
-   → User stays logged in without re-authentication
+   Access token expires (401 error) → Axios interceptor catches error
+   → Automatically calls refresh endpoint → Backend issues new access token
+   → Original request retried with new token → User stays logged in seamlessly
    ```
+   - Works for all API requests (axios interceptor)
+   - Works on page refresh (checkAuth function)
+   - Console logs: `🔄 Access token expired, attempting refresh...` → `✅ Token refreshed successfully`
 
 5. **Security Features:**
    - **Signed with secret**: Only server can create valid tokens
    - **Expiration**: Tokens expire automatically (access: 15 min, refresh: 7 days)
    - **Stateless**: No server-side session storage needed
    - **Tamper-proof**: Signature prevents token modification
+   - **Auto-refresh**: Users stay logged in for 7 days (until refresh token expires)
 
 **Code Locations:**
 - **Token Generation**: `backend/utils/jwt.js` (generateToken, generateRefreshToken)
 - **Token Verification**: `backend/middleware/auth.js` (authenticateToken)
-- **Token Storage**: `frontend/src/contexts/AuthContext.js` (localStorage)
+- **Token Storage & Auto-Refresh**: `frontend/src/contexts/AuthContext.js` (axios interceptor, checkAuth)
 
 **Environment Variables:**
 - `JWT_SECRET`: Secret key for signing tokens (must be strong in production)
@@ -2542,7 +2469,6 @@ If you need faster WebSocket with ngrok (not free):
 - **Forms**: React Hook Form
 - **Charts**: Recharts
 - **Real-time**: Socket.io Client
-- **Build**: Create React App
 ---
 </details>
 
@@ -2557,36 +2483,11 @@ If you need faster WebSocket with ngrok (not free):
 - **AI**: Groq Llama-3.1-8b-instant (primary, fast, free)
 - **Real-time**: Socket.io
 - **Validation**: Express Validator
----
-</details>
-
-<details>
-<summary><strong>** Database & Data **</strong></summary>
-
-- PostgreSQL 13+ with Sequelize ORM
-- Custom SQL migrations
-- UUID, JSON, Timestamps
----
-</details>
-
-<details>
-<summary><strong>** AI & Analytics **</strong></summary>
-
-- **Models**: Groq Llama-3.1-8b-instant (primary, fast, free)
-- **Features**: Health insights, predictive analytics, risk assessment, response validation
----
-</details>
-<details>
-<summary><strong>** Development & Testing **</strong></summary>
-
-- **Tools**: npm, Git, ESLint
-- **Database GUI**: DBeaver
-- **API Testing**: Postman
-- **Testing**: React Testing Library, Jest, Postman collections
-- **Infrastructure**: Docker, localhost development (ports: 3000, 5000, 5432)
-
 
 </details>
+
+
+
 
 </details>
 
@@ -2601,116 +2502,6 @@ If you need faster WebSocket with ngrok (not free):
 
 
 
-
-
-## 🧪 Postman Testing for Endpoints (Optional)
-<details><summary> </summary>
-<details>
-<summary><strong>** Postman Installation **</strong></summary>
-
-```bash
-cd ~/Downloads
-flatpak install flathub com.getpostman.Postman
-flatpak run com.getpostman.Postman
-```
-</details>
-<details>
-<summary><strong>** Postman Quick Start **</strong></summary>
-
-**New request → POST → URL:** `https://localhost:5000/api/auth/login` (tai `http://localhost:5000/api/auth/login` jos käytät HTTP:ää)
-
-**Headers:**
-```
-Content-Type: application/json
-```
-
-**Body → raw → JSON:**
-```json
-{
-  "email": "you@example.com",
-  "password": "your_password"
-}
-```
-
-**Send → 200 OK expected.** Response should include `accessToken` (and possibly user).
-
-**Tallenna token ympäristömuuttujaksi:**
-- Tests -välilehti:
-```javascript
-let data = pm.response.json();
-pm.environment.set("accessToken", data.accessToken);
-```
-
-**Käytä seuraavissa pyynnöissä:**
-- Headers: `Authorization: Bearer {{accessToken}}`
-
-</details>
-<details>
-<summary><strong>** API Testing with Postman **</strong></summary>
-
-**Authentication Flow:**
-1. **Register**: `POST /api/auth/register`
-2. **Verify Email**: Check email and click verification link
-3. **Login**: `POST /api/auth/login`
-4. **Get Token**: Copy JWT token from response
-5. **Use Token**: Add `Authorization: Bearer <token>` to headers
-
-**Health Data Flow:**
-1. **Create Profile**: `POST /api/health/profile`
-2. **Add Metrics**: `POST /api/health/metrics`
-3. **Get Insights**: `GET /api/ai/insights`
-4. **View History**: `GET /api/ai/insights/history`
-</details>
-<details>
-<summary><strong>** Postman Collection Setup **</strong></summary>
-
-1. Import the provided [`postman_collection.json`](postman_collection.json)
-2. Set environment variables:
-   - `base_url`: `https://localhost:5000` (tai `http://localhost:5000` jos käytät HTTP:ää)
-   - `token`: (your JWT token)
-3. Run the collection in order
-</details>
-<details>
-<summary><strong>** Authentication **</strong></summary>
-
-- **Register**: Create new account
-- **Login**: Get JWT token
-- **Refresh**: Renew expired tokens
-- **Logout**: Invalidate current token
-</details>
-<details>
-<summary><strong>** Health Management **</strong></summary>
-
-- **Profile**: Create/update health profile
-- **Metrics**: Add health measurements
-- **Insights**: Get AI recommendations
-- **Export**: Download user data
-
-</details>
-<details>
-<summary><strong>** AI Insights **</strong></summary>
-
-- `GET /api/ai/insights` - Get AI health insights with response validation
-- `GET /api/ai/insights/history` - Get paginated AI insights history (Bonus)
-- `GET /api/ai/insights/history/:id` - Get specific AI insight details (Bonus)
- - Notes on storing insights:
-      - To avoid duplicate history entries, the backend only stores at most one AI insight per user per configured dedupe window (default 24 hours).
-      - This window is configurable with the environment variable `AI_INSIGHTS_DEDUP_WINDOW_MS` (milliseconds).
-      - Development/testing convenience: you can bypass dedupe in three ways:
-         1. Add the query parameter `?bypassDedup=true` (or `?allowMultiplePerDay=true`) to a single request to force storage for that call (dev/test only).
-         2. Set the environment variable `AI_INSIGHTS_DEV_BYPASS=true` on your local/dev backend to globally bypass dedupe while developing (only takes effect when `NODE_ENV` is not `production`). This makes it easy for testers to create multiple AI history rows without adding query params every time.
-         3. Use `?forceRefresh=true&bypassDedup=true` to both regenerate and force saving in a single call (again: test/dev only).
-      - IMPORTANT: `AI_INSIGHTS_DEV_BYPASS` should NOT be set in production. The default production behavior is to keep dedupe enabled to avoid history spam.
-- `GET /api/ai/test-validation` - Test response validation system (no auth required)
-- `GET /api/ai/summary` - Get weekly health summary
-- `POST /api/ai/recommendations` - Get goal-specific recommendations
-- **Data Quality Indicators**: AI accuracy feedback based on data completeness
-- **Persistent Caching**: AI insights cached in localStorage (indefinite duration) and database (24h dedupe window) until manual refresh
-</details>
-
-</details>
-
----
 
 
 
@@ -2764,6 +2555,23 @@ pm.environment.set("accessToken", data.accessToken);
 <details>
 <summary><strong>** Rate Limit **</strong></summary>
 
+**Technology**: `express-rate-limit`
+
+**Implementation**:
+- **Window**: 1 minute (configurable via `RATE_LIMIT_WINDOW_MS`)
+- **Max Requests**: 100 requests per IP per window (configurable via `RATE_LIMIT_MAX_REQUESTS`)
+- **Scope**: All `/api/` routes (except health check endpoint)
+- **Response**: Returns 429 "Too many requests" when limit exceeded
+
+**Configuration** (`.env`):
+```bash
+RATE_LIMIT_WINDOW_MS=60000    # 1 minute window
+RATE_LIMIT_MAX_REQUESTS=100   # 100 requests per window
+```
+
+**Code Location**: `backend/server.js` (lines 216-221)
+
+**Security**: Prevents DoS attacks and brute force attempts by limiting request frequency per IP address.
 
 </details>
 <details>
@@ -2789,21 +2597,28 @@ pm.environment.set("accessToken", data.accessToken);
 <details>
 <summary><strong>** Input Sanitization **</strong></summary>
 
-**Technology**: Custom sanitization utility (`backend/utils/sanitize.js`)
+**Technology**: Custom sanitization utility (`backend/utils/sanitize.js`) + `express-validator`
 
 **Implementation**:
 - **HTML Escaping**: Converts HTML special characters (`<`, `>`, `&`, `"`, `'`, `/`) to HTML entities
 - **Whitespace Trimming**: Removes leading/trailing whitespace from string inputs
+- **Length Limits**: Prevents DoS attacks via oversized inputs (e.g., notes max 5000 characters)
 - **Field-Specific Sanitization**: 
   - User registration: `firstName`, `lastName`
-  - Health metrics: `notes` field
+  - Health metrics: `notes` field (both POST and PUT routes)
   - AI chat: `message` content
 - **Automatic Application**: Sanitization applied before data is stored in database
+
+**Health Metrics Notes Field Protection**:
+| Route | Action | Sanitization | Length Limit |
+|-------|--------|--------------|--------------|
+| POST `/api/health/metrics` | Create entry | ✅ `sanitizeNotes()` | ✅ max 5000 chars |
+| PUT `/api/health/metrics/:id` | Update entry | ✅ `sanitizeNotes()` | ✅ max 5000 chars |
 
 **Code Location**: 
 - `backend/utils/sanitize.js` - Sanitization utility functions
 - `backend/routes/auth/authBasic.js` - User registration (firstName, lastName)
-- `backend/routes/health.js` - Health metrics (notes field)
+- `backend/routes/health.js` - Health metrics (notes field, lines 623, 686-687, 1015, 1044-1047)
 - `backend/routes/ai/aiChat.js` - AI chat messages
 
 **Difference from XSS Sanitization**:
@@ -2974,7 +2789,7 @@ HealthMetrics.findAll({
 ## 👤 Author
 
 Laura Levistö           
-2025
+2026
 
 </details>
 
